@@ -67,6 +67,7 @@ import app.marlboroadvance.mpvex.presentation.components.pullrefresh.PullRefresh
 import app.marlboroadvance.mpvex.ui.browser.cards.M3UVideoCard
 import app.marlboroadvance.mpvex.ui.browser.cards.VideoCard
 import app.marlboroadvance.mpvex.ui.browser.components.BrowserTopBar
+import app.marlboroadvance.mpvex.ui.browser.dialogs.ExportSubtitlesDialog
 import app.marlboroadvance.mpvex.ui.browser.selection.rememberSelectionManager
 import app.marlboroadvance.mpvex.ui.player.PlayerActivity
 import app.marlboroadvance.mpvex.ui.utils.LocalBackStack
@@ -170,6 +171,7 @@ data class PlaylistDetailScreen(val playlistId: Int) : Screen {
     val mediaInfoError = remember { mutableStateOf<String?>(null) }
     var showUrlDialog by rememberSaveable { mutableStateOf(false) }
     var urlDialogContent by remember { mutableStateOf("") }
+    var exportSubtitlesDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     // Reorder mode state
     var isReorderMode by rememberSaveable { mutableStateOf(false) }
@@ -276,6 +278,11 @@ data class PlaylistDetailScreen(val playlistId: Int) : Screen {
                 val videosToShare = selectionManager.getSelectedItems().map { it.video }
                 MediaUtils.shareVideos(context, videosToShare)
               }
+            } else {
+              null
+            },
+            onExportSubtitlesClick = if (playlist?.isM3uPlaylist != true) {
+              { exportSubtitlesDialogOpen = true }
             } else {
               null
             },
@@ -536,6 +543,17 @@ data class PlaylistDetailScreen(val playlistId: Int) : Screen {
           }
         )
       }
+
+      // [Patch Subtitle-Export] 导出播放列表选中视频的内封字幕
+      ExportSubtitlesDialog(
+        isOpen = exportSubtitlesDialogOpen,
+        videos = selectionManager.getSelectedItems().map { it.video },
+        onDismiss = { exportSubtitlesDialogOpen = false },
+        onExportCompleted = {
+          exportSubtitlesDialogOpen = false
+          selectionManager.clear()
+        },
+      )
     }
   }
 }

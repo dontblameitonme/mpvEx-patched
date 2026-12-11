@@ -89,6 +89,7 @@ import app.marlboroadvance.mpvex.ui.browser.components.BrowserBottomBar
 import app.marlboroadvance.mpvex.ui.browser.components.BrowserTopBar
 import app.marlboroadvance.mpvex.ui.browser.dialogs.AddToPlaylistDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.DeleteConfirmationDialog
+import app.marlboroadvance.mpvex.ui.browser.dialogs.ExportSubtitlesDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.FileOperationProgressDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.FolderPickerDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.GridColumnSelector
@@ -185,6 +186,7 @@ data class VideoListScreen(
     val deleteDialogOpen = rememberSaveable { mutableStateOf(false) }
     val renameDialogOpen = rememberSaveable { mutableStateOf(false) }
     val addToPlaylistDialogOpen = rememberSaveable { mutableStateOf(false) }
+    val exportSubtitlesDialogOpen = rememberSaveable { mutableStateOf(false) }
 
     // Copy/Move state
     val folderPickerOpen = rememberSaveable { mutableStateOf(false) }
@@ -414,6 +416,7 @@ data class VideoListScreen(
             onRenameClick = { renameDialogOpen.value = true },
             onDeleteClick = { deleteDialogOpen.value = true },
             onAddToPlaylistClick = { addToPlaylistDialogOpen.value = true },
+            onExportSubtitlesClick = { exportSubtitlesDialogOpen.value = true },
             showRename = selectionManager.isSingleSelection
           )
         }
@@ -553,6 +556,17 @@ data class VideoListScreen(
         onSuccess = {
           selectionManager.clear()
           viewModel.refresh()
+        },
+      )
+
+      // [Patch Subtitle-Export] 导出内封指定语言字幕弹窗
+      ExportSubtitlesDialog(
+        isOpen = exportSubtitlesDialogOpen.value,
+        videos = selectionManager.getSelectedItems(),
+        onDismiss = { exportSubtitlesDialogOpen.value = false },
+        onExportCompleted = {
+          exportSubtitlesDialogOpen.value = false
+          selectionManager.clear()
         },
       )
     }

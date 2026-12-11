@@ -96,6 +96,7 @@ import app.marlboroadvance.mpvex.ui.browser.components.BrowserBottomBar
 import app.marlboroadvance.mpvex.ui.browser.components.BrowserTopBar
 import app.marlboroadvance.mpvex.ui.browser.dialogs.AddToPlaylistDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.DeleteConfirmationDialog
+import app.marlboroadvance.mpvex.ui.browser.dialogs.ExportSubtitlesDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.FileOperationProgressDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.FolderPickerDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.RenameDialog
@@ -212,6 +213,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
   val operationType = remember { mutableStateOf<CopyPasteOps.OperationType?>(null) }
   val progressDialogOpen = rememberSaveable { mutableStateOf(false) }
   val operationProgress by CopyPasteOps.operationProgress.collectAsState()
+  val exportSubtitlesDialogOpen = rememberSaveable { mutableStateOf(false) }
+  val exportSubtitlesTargets = remember { mutableStateOf<List<app.marlboroadvance.mpvex.domain.media.model.Video>>(emptyList()) }
 
   // Bottom bar visibility state
   var showFloatingBottomBar by remember { mutableStateOf(false) }
@@ -634,6 +637,25 @@ fun FileSystemBrowserScreen(path: String? = null) {
             onAddToPlaylistClick = if (!BuildConfig.ENABLE_UPDATE_FEATURE && videoSelectionManager.isInSelectionMode && !folderSelectionManager.isInSelectionMode) {
               { addToPlaylistDialogOpen.value = true }
             } else null,
+            // 当选中文件夹或混合选择时底部悬浮栏不显示，因此在顶栏提供导出字幕入口
+            onExportSubtitlesClick = if (folderSelectionManager.isInSelectionMode || isMixedSelection) {
+              {
+                coroutineScope.launch {
+                  val selectedVideos = videoSelectionManager.getSelectedItems()
+                  val selectedFolders = folderSelectionManager.getSelectedItems()
+                  val videosFromFolders = selectedFolders.flatMap { folder ->
+                    viewModel.collectVideosRecursively(context, folder.path)
+                  }
+                  val allVideos = (selectedVideos + videosFromFolders).distinctBy { it.id }
+                  if (allVideos.isNotEmpty()) {
+                    exportSubtitlesTargets.value = allVideos
+                    exportSubtitlesDialogOpen.value = true
+                  } else {
+                    android.widget.Toast.makeText(context, "所选文件夹内没有视频文件", android.widget.Toast.LENGTH_SHORT).show()
+                  }
+                }
+              }
+            } else null,
           )
         }
       },
@@ -855,6 +877,10 @@ fun FileSystemBrowserScreen(path: String? = null) {
         onRenameClick = { renameDialogOpen.value = true },
         onDeleteClick = { deleteDialogOpen.value = true },
         onAddToPlaylistClick = { addToPlaylistDialogOpen.value = true },
+        onExportSubtitlesClick = {
+          exportSubtitlesTargets.value = videoSelectionManager.getSelectedItems()
+          exportSubtitlesDialogOpen.value = true
+        },
         showRename = videoSelectionManager.isSingleSelection,
         modifier = Modifier.padding(bottom = 0.dp) // Zero bottom padding - absolute bottom
       )
@@ -970,6 +996,18 @@ fun FileSystemBrowserScreen(path: String? = null) {
       onSuccess = {
         videoSelectionManager.clear()
         viewModel.refresh()
+      },
+    )
+
+    // [Patch Subtitle-Export] 导出内封指定语言字幕弹窗
+    ExportSubtitlesDialog(
+      isOpen = exportSubtitlesDialogOpen.value,
+      videos = exportSubtitlesTargets.value,
+      onDismiss = { exportSubtitlesDialogOpen.value = false },
+      onExportCompleted = {
+        exportSubtitlesDialogOpen.value = false
+        videoSelectionManager.clear()
+        folderSelectionManager.clear()
       },
     )
   }

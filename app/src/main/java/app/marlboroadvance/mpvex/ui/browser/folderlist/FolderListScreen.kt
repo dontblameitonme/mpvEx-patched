@@ -99,6 +99,7 @@ import app.marlboroadvance.mpvex.ui.browser.cards.FolderCard
 import app.marlboroadvance.mpvex.ui.browser.cards.VideoCard
 import app.marlboroadvance.mpvex.ui.browser.components.BrowserTopBar
 import app.marlboroadvance.mpvex.ui.browser.dialogs.DeleteConfirmationDialog
+import app.marlboroadvance.mpvex.ui.browser.dialogs.ExportSubtitlesDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.GridColumnSelector
 import app.marlboroadvance.mpvex.ui.browser.dialogs.SortDialog
 import app.marlboroadvance.mpvex.ui.browser.dialogs.ViewModeSelector
@@ -186,6 +187,8 @@ object FolderListScreen : Screen {
     val sortDialogOpen = rememberSaveable { mutableStateOf(false) }
     val deleteDialogOpen = rememberSaveable { mutableStateOf(false) }
     val showLinkDialog = remember { mutableStateOf(false) }
+    val exportSubtitlesDialogOpen = rememberSaveable { mutableStateOf(false) }
+    val exportSubtitlesTargets = remember { mutableStateOf<List<app.marlboroadvance.mpvex.domain.media.model.Video>>(emptyList()) }
 
     // Search state
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -433,6 +436,19 @@ object FolderListScreen : Screen {
             onSelectAll = { selectionManager.selectAll() },
             onInvertSelection = { selectionManager.invertSelection() },
             onDeselectAll = { selectionManager.clear() },
+            onExportSubtitlesClick = {
+              coroutineScope.launch {
+                val selectedIds = selectionManager.getSelectedItems().map { it.bucketId }.toSet()
+                val allVideos = app.marlboroadvance.mpvex.repository.MediaFileRepository
+                  .getVideosForBuckets(context, selectedIds)
+                if (allVideos.isNotEmpty()) {
+                  exportSubtitlesTargets.value = allVideos
+                  exportSubtitlesDialogOpen.value = true
+                } else {
+                  android.widget.Toast.makeText(context, "所选文件夹内没有视频文件", android.widget.Toast.LENGTH_SHORT).show()
+                }
+              }
+            },
           )
         }
       },
@@ -611,6 +627,17 @@ object FolderListScreen : Screen {
         itemType = "folder",
         itemCount = selectionManager.selectedCount,
         itemNames = selectionManager.getSelectedItems().map { it.name },
+      )
+
+      // [Patch Subtitle-Export] 导出所选文件夹内视频的内封字幕
+      ExportSubtitlesDialog(
+        isOpen = exportSubtitlesDialogOpen.value,
+        videos = exportSubtitlesTargets.value,
+        onDismiss = { exportSubtitlesDialogOpen.value = false },
+        onExportCompleted = {
+          exportSubtitlesDialogOpen.value = false
+          selectionManager.clear()
+        },
       )
     }
   }
