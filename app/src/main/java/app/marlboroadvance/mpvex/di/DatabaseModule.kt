@@ -480,6 +480,37 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
 }
 
 
+/**
+ * [Patch Watch-Stats] Migration from version 9 to version 10:
+ * Adds `watch_sessions` table and indices for watch duration statistics.
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+  override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS `watch_sessions` (
+        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        `mediaKey` TEXT NOT NULL,
+        `videoTitle` TEXT NOT NULL,
+        `folderName` TEXT NOT NULL,
+        `filePath` TEXT NOT NULL,
+        `startTimeMs` INTEGER NOT NULL,
+        `endTimeMs` INTEGER NOT NULL,
+        `watchedDurationMs` INTEGER NOT NULL,
+        `videoDurationMs` INTEGER NOT NULL DEFAULT 0,
+        `avgSpeed` REAL NOT NULL DEFAULT 1.0,
+        `completed` INTEGER NOT NULL DEFAULT 0,
+        `dayKey` TEXT NOT NULL,
+        `hourOfDay` INTEGER NOT NULL
+      )
+      """.trimIndent(),
+    )
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_watch_sessions_dayKey` ON `watch_sessions` (`dayKey`)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_watch_sessions_mediaKey` ON `watch_sessions` (`mediaKey`)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_watch_sessions_startTimeMs` ON `watch_sessions` (`startTimeMs`)")
+  }
+}
+
 val DatabaseModule =
   module {
     single<Json> {
@@ -494,7 +525,7 @@ val DatabaseModule =
       Room
         .databaseBuilder(context, MpvExDatabase::class.java, "mpvex.db")
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
         .fallbackToDestructiveMigration(true) // Fallback if migration fails (last resort)
         .build()
     }
@@ -530,5 +561,9 @@ val DatabaseModule =
       PlaylistRepository(
         playlistDao = get<MpvExDatabase>().playlistDao(),
       )
+    }
+
+    single {
+      get<MpvExDatabase>().watchSessionDao()
     }
   }

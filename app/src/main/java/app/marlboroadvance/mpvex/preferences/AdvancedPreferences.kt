@@ -16,4 +16,9 @@ class AdvancedPreferences(
 
   val enableRecentlyPlayed = preferenceStore.getBoolean("enable_recently_played", true)
 
+  // [Patch Watch-Stats] 观看时长统计开关与口径设置
+  val watchStatsEnabled = preferenceStore.getBoolean("watch_stats_enabled", true)
+  val watchStatsCountBackground = preferenceStore.getBoolean("watch_stats_count_background", true)
+  val watchStatsUseSpeedAdjusted = preferenceStore.getBoolean("watch_stats_use_speed_adjusted", false)
+
 }

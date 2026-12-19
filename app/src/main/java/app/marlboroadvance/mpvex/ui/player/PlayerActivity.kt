@@ -121,6 +121,11 @@ class PlayerActivity :
   private val playlistRepository: app.marlboroadvance.mpvex.database.repository.PlaylistRepository by inject()
 
   /**
+   * [Patch Watch-Stats] DAO for recording active watch duration sessions.
+   */
+  private val watchSessionDao: app.marlboroadvance.mpvex.database.dao.WatchSessionDao by inject()
+
+  /**
    * Preferences for player settings.
    */
   private val playerPreferences: PlayerPreferences by inject()
@@ -234,6 +239,63 @@ class PlayerActivity :
   private var savePlaybackStateJob: kotlinx.coroutines.Job? = null // Track ongoing save job
   private var subtitleReconciliationJob: kotlinx.coroutines.Job? = null // Reactive auto-restoration job for subtitles
   private var wasPlayingBeforePause = false // Track if video was playing before pause
+
+  // [Patch Watch-Stats] 活跃观看时长追踪器（使用单调时钟，避免系统时间跳变误计）
+  private val watchTimeTracker = WatchTimeTracker(
+    monotonicNowMs = { android.os.SystemClock.elapsedRealtime() },
+  )
+  private var watchStatsFlushJob: kotlinx.coroutines.Job? = null
+  private val watchStatsIoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+  private fun syncWatchStatsPrefs() {
+    watchTimeTracker.enabled = advancedPreferences.watchStatsEnabled.get()
+    watchTimeTracker.countBackground = advancedPreferences.watchStatsCountBackground.get()
+    watchTimeTracker.useSpeedAdjusted = advancedPreferences.watchStatsUseSpeedAdjusted.get()
+  }
+
+  private fun refreshWatchTrackerMetaFromMpv() {
+    if (!mpvInitialized || player.isExiting) return
+    val durMs = ((MPVLib.getPropertyDouble("duration") ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+    val posMs = ((MPVLib.getPropertyDouble("time-pos") ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+    val spd = MPVLib.getPropertyDouble("speed")
+    watchTimeTracker.updateVideoMeta(durMs, posMs, spd)
+  }
+
+  private fun persistWatchSessionAsync(snapshot: app.marlboroadvance.mpvex.database.entities.WatchSessionEntity?) {
+    if (snapshot == null) return
+    watchStatsIoScope.launch {
+      runCatching {
+        val insertedId = watchSessionDao.upsert(snapshot)
+        watchTimeTracker.attachPersistedId(snapshot.mediaKey, snapshot.startTimeMs, insertedId)
+      }.onFailure { e ->
+        Log.w(TAG, "Failed to persist watch session: ${e.message}")
+      }
+    }
+  }
+
+  private fun startWatchStatsPeriodicFlush() {
+    watchStatsFlushJob?.cancel()
+    watchStatsFlushJob = lifecycleScope.launch {
+      while (true) {
+        delay(15_000L)
+        if (!watchTimeTracker.hasActiveSession()) continue
+        syncWatchStatsPrefs()
+        refreshWatchTrackerMetaFromMpv()
+        persistWatchSessionAsync(watchTimeTracker.snapshotForPersist())
+      }
+    }
+  }
+
+  private fun flushWatchStatsNow(finish: Boolean = false) {
+    syncWatchStatsPrefs()
+    refreshWatchTrackerMetaFromMpv()
+    val snapshot = if (finish) {
+      watchTimeTracker.finishSession()
+    } else {
+      watchTimeTracker.snapshotForPersist()
+    }
+    persistWatchSessionAsync(snapshot)
+  }
 
   // ==================== Background Playback ====================
 
@@ -612,6 +674,8 @@ class PlayerActivity :
         Log.d(TAG, "Save playback state job completed")
       }
       subtitleReconciliationJob?.cancel()
+      watchStatsFlushJob?.cancel()
+      flushWatchStatsNow(finish = true)
 
       cleanupMPV()
       cleanupAudio()
@@ -693,6 +757,10 @@ class PlayerActivity :
       if (!isInPip || isFinishing || isUserFinishing) {
         saveVideoPlaybackState(fileName, isSync = isFinishing || isUserFinishing)
       }
+      if (!isInPip) {
+        watchTimeTracker.onForegroundChanged(false)
+      }
+      flushWatchStatsNow(finish = isFinishing && !isManualBackgroundPlayback)
 
       // OPTIMIZATION: Stop playback immediately if finishing to reduce cleanup overhead
       if (isFinishing && !isManualBackgroundPlayback) {
@@ -762,6 +830,7 @@ class PlayerActivity :
       if (!isFinishing && !isUserFinishing) {
         saveVideoPlaybackState(fileName)
       }
+      flushWatchStatsNow(finish = isFinishing && !isManualBackgroundPlayback)
 
       if (noisyReceiverRegistered) {
         unregisterReceiver(noisyReceiver)
@@ -1078,6 +1147,8 @@ class PlayerActivity :
   override fun onResume() {
     super.onResume()
     updateVolume()
+    syncWatchStatsPrefs()
+    watchTimeTracker.onForegroundChanged(true)
   }
 
   /**
@@ -1562,12 +1633,25 @@ class PlayerActivity :
     when (property) {
       "pause" -> {
         handlePauseStateChange(value)
+        watchTimeTracker.onPauseChanged(value)
+        if (value) {
+          flushWatchStatsNow(finish = false)
+        }
         // Ensure isReady is set when playback starts
         if (!value && !isReady) {
           isReady = true
         }
       }
-      "eof-reached" -> handleEndOfFile(value)
+      "paused-for-cache" -> {
+        watchTimeTracker.onBufferingChanged(value)
+      }
+      "eof-reached" -> {
+        if (value) {
+          watchTimeTracker.markCompleted()
+          flushWatchStatsNow(finish = false)
+        }
+        handleEndOfFile(value)
+      }
     }
   }
 
@@ -1679,6 +1763,11 @@ class PlayerActivity :
   ) {
     // Handle Double properties
     when (property) {
+      "speed" -> {
+        if (value > 0.0) {
+          watchTimeTracker.onSpeedChanged(value)
+        }
+      }
       "video-params/aspect" -> {
         // Safety check: don't access MPV during cleanup
         if (!mpvInitialized || player.isExiting || isFinishing) return
@@ -1781,6 +1870,29 @@ class PlayerActivity :
     if (!isCurrentStreamM3U()) {
       MPVLib.setPropertyString("force-media-title", fileName)
       viewModel.setMediaTitle(fileName)
+    }
+
+    // [Patch Watch-Stats] 为新加载的视频启动活跃观看会话
+    runCatching {
+      syncWatchStatsPrefs()
+      val effectivePath = intent.getStringExtra("network_file_path")
+        ?: parsePathFromIntent(intent)
+        ?: intent.data?.toString()
+        ?: fileName
+      val effectiveKey = mediaIdentifier.ifBlank { effectivePath.ifBlank { fileName } }
+      val durMs = ((MPVLib.getPropertyDouble("duration") ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+      val spd = MPVLib.getPropertyDouble("speed") ?: 1.0
+      val paused = MPVLib.getPropertyBoolean("pause") ?: false
+      val previous = watchTimeTracker.startSession(
+        mediaKey = effectiveKey,
+        videoTitle = fileName,
+        filePath = effectivePath,
+        videoDurationMs = durMs,
+        initialSpeed = spd,
+        isCurrentlyPaused = paused,
+      )
+      persistWatchSessionAsync(previous)
+      startWatchStatsPeriodicFlush()
     }
 
     lifecycleScope.launch(Dispatchers.IO) {
@@ -3252,6 +3364,7 @@ class PlayerActivity :
     if (fileName.isNotBlank()) {
       saveVideoPlaybackState(fileName)
     }
+    flushWatchStatsNow(finish = true)
 
     val uri = playlist[index]
 

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Gesture
@@ -31,17 +32,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.marlboroadvance.mpvex.R
+import app.marlboroadvance.mpvex.database.dao.WatchSessionDao
 import app.marlboroadvance.mpvex.presentation.Screen
 import app.marlboroadvance.mpvex.ui.utils.LocalBackStack
+import app.marlboroadvance.mpvex.utils.history.WatchStatsCalculator
 import kotlinx.serialization.Serializable
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
+import org.koin.compose.koinInject
 
 @Serializable
 object PreferencesScreen : Screen {
@@ -49,6 +55,8 @@ object PreferencesScreen : Screen {
   @Composable
   override fun Content() {
     val backstack = LocalBackStack.current
+    val watchSessionDao = koinInject<WatchSessionDao>()
+    val totalWatchedMs by watchSessionDao.observeTotalDurationMs().collectAsState(initial = 0L)
     Scaffold(
       topBar = {
         TopAppBar(
@@ -111,6 +119,33 @@ object PreferencesScreen : Screen {
             }
           }
           
+          // [Patch Watch-Stats] 观看时长统计入口（置于设置页顶部，搜索栏下方）
+          item {
+            PreferenceCard {
+              Preference(
+                title = { Text(text = "观看统计") },
+                summary = {
+                  Text(
+                    text = if (totalWatchedMs > 0L) {
+                      "累计观看 ${WatchStatsCalculator.formatDurationCompact(totalWatchedMs)} · 点击查看趋势与明细"
+                    } else {
+                      "查看每日观看趋势、活跃热力图与视频排行"
+                    },
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+                icon = {
+                  Icon(
+                    Icons.Outlined.BarChart,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                },
+                onClick = { backstack.add(WatchStatsScreen) },
+              )
+            }
+          }
+
           // UI & Appearance Section
           item {
             PreferenceSectionHeader(title = "UI & Appearance")
