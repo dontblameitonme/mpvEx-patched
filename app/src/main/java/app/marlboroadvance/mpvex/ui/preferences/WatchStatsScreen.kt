@@ -97,14 +97,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private enum class WatchDetailTab(val label: String) {
-  FOLDERS("按文件夹/剧集"),
-  VIDEOS("视频排行"),
-  SESSIONS("观看记录"),
+  FOLDERS("Folders / Series"),
+  VIDEOS("Top Videos"),
+  SESSIONS("History"),
 }
 
 /**
- * [Patch Watch-Stats] 观看时长统计页面。
- * 入口位于设置页（PreferencesScreen）顶部区域。
+ * [Patch Watch-Stats] Watch duration statistics screen.
+ * Entry is placed near the top of PreferencesScreen.
  */
 @Serializable
 object WatchStatsScreen : Screen {
@@ -148,23 +148,25 @@ object WatchStatsScreen : Screen {
           title = {
             Column {
               Text(
-                text = "观看统计",
+                text = "Watch Statistics",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.primary,
               )
-              Text(
-                text = if (statsEnabled) "仅统计真实有效播放时长" else "统计已暂停记录",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+              if (!statsEnabled) {
+                Text(
+                  text = "Tracking paused",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
           },
           navigationIcon = {
             IconButton(onClick = backstack::removeLastOrNull) {
               Icon(
                 Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = "Back",
                 tint = MaterialTheme.colorScheme.secondary,
               )
             }
@@ -173,7 +175,7 @@ object WatchStatsScreen : Screen {
             IconButton(onClick = { showSettingsDialog = true }) {
               Icon(
                 Icons.Outlined.Settings,
-                contentDescription = "统计设置",
+                contentDescription = "Statistics Settings",
                 tint = MaterialTheme.colorScheme.secondary,
               )
             }
@@ -188,7 +190,7 @@ object WatchStatsScreen : Screen {
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        // 周期切换栏
+        // Range selector
         item {
           Row(
             modifier = Modifier
@@ -216,7 +218,7 @@ object WatchStatsScreen : Screen {
           )
         }
 
-        // 空状态提示（仍保留框架与设置功能）
+        // Empty state hint
         if (allSessions.isEmpty()) {
           item {
             Card(
@@ -235,12 +237,12 @@ object WatchStatsScreen : Screen {
                 )
                 Column {
                   Text(
-                    text = "暂无观看统计记录",
+                    text = "No watch statistics yet",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                   )
                   Text(
-                    text = "开始播放视频后会自动累计有效时长（暂停、缓冲和快进跳过不计入）。",
+                    text = "Active watch time is recorded automatically when you play videos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -250,7 +252,7 @@ object WatchStatsScreen : Screen {
           }
         }
 
-        // 2x2 核心指标卡
+        // 2x2 KPI cards
         item {
           Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -258,18 +260,18 @@ object WatchStatsScreen : Screen {
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               KpiCard(
-                title = "累计观看时长",
+                title = "Total Watch Time",
                 value = WatchStatsCalculator.formatDurationCompact(snapshot.totalDurationMs),
                 subtitle = snapshot.deltaPercent?.let { d ->
-                  if (d >= 0) "较上周期 +$d%" else "较上周期 $d%"
-                } ?: "当前统计区间累计",
+                  if (d >= 0) "+$d% vs prev" else "$d% vs prev"
+                } ?: "Current period total",
                 highlightPositive = (snapshot.deltaPercent ?: 0) > 0,
                 modifier = Modifier.weight(1f),
               )
               KpiCard(
-                title = "观看视频 / 完播",
+                title = "Videos / Completed",
                 value = "${snapshot.uniqueVideoCount} / ${snapshot.completedVideoCount}",
-                subtitle = "完播率 ${snapshot.completionRatePercent}%",
+                subtitle = "Completion rate ${snapshot.completionRatePercent}%",
                 modifier = Modifier.weight(1f),
               )
             }
@@ -278,26 +280,26 @@ object WatchStatsScreen : Screen {
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               KpiCard(
-                title = "日均观看",
+                title = "Daily Average",
                 value = WatchStatsCalculator.formatDurationCompact(snapshot.dailyAvgMs),
                 subtitle = if (snapshot.peakDurationMs > 0L) {
-                  "峰值 ${snapshot.peakLabel} · ${WatchStatsCalculator.formatDurationCompact(snapshot.peakDurationMs)}"
+                  "Peak ${snapshot.peakLabel} · ${WatchStatsCalculator.formatDurationCompact(snapshot.peakDurationMs)}"
                 } else {
-                  "峰值暂无"
+                  "No peak yet"
                 },
                 modifier = Modifier.weight(1f),
               )
               KpiCard(
-                title = "连续观看",
-                value = "${snapshot.currentStreakDays} 天",
-                subtitle = "最长 ${snapshot.longestStreakDays} 天 · 均速 ${String.format(Locale.US, "%.2f", snapshot.avgSpeed)}x",
+                title = "Current Streak",
+                value = "${snapshot.currentStreakDays} ${if (snapshot.currentStreakDays == 1) "day" else "days"}",
+                subtitle = "Longest ${snapshot.longestStreakDays}d · Avg ${String.format(Locale.US, "%.2f", snapshot.avgSpeed)}x",
                 modifier = Modifier.weight(1f),
               )
             }
           }
         }
 
-        // 观看趋势柱状图
+        // Trend bar chart
         item {
           WatchTrendCard(
             snapshot = snapshot,
@@ -306,7 +308,7 @@ object WatchStatsScreen : Screen {
           )
         }
 
-        // 近 12 周活跃热力图
+        // Last 12 weeks activity heatmap
         item {
           WatchHeatmapCard(
             days = snapshot.heatmapDays,
@@ -316,7 +318,7 @@ object WatchStatsScreen : Screen {
           )
         }
 
-        // 24 小时观看时段分布
+        // 24-hour distribution
         item {
           WatchHourlyCard(
             hourlyMs = snapshot.hourlyDistributionMs,
@@ -324,7 +326,7 @@ object WatchStatsScreen : Screen {
           )
         }
 
-        // 明细切换 Tab
+        // Detail tab selector
         item {
           Row(
             modifier = Modifier
@@ -343,11 +345,11 @@ object WatchStatsScreen : Screen {
           }
         }
 
-        // 明细列表内容
+        // Detail list content
         when (selectedDetailTab) {
           WatchDetailTab.FOLDERS -> {
             if (snapshot.folderStats.isEmpty()) {
-              item { EmptyDetailHint("当前周期内暂无分类统计") }
+              item { EmptyDetailHint("No folder statistics in this period") }
             } else {
               items(snapshot.folderStats, key = { "folder_${it.folderName}" }) { item ->
                 FolderStatRow(item)
@@ -356,7 +358,7 @@ object WatchStatsScreen : Screen {
           }
           WatchDetailTab.VIDEOS -> {
             if (snapshot.videoStats.isEmpty()) {
-              item { EmptyDetailHint("当前周期内暂无视频排行") }
+              item { EmptyDetailHint("No video rankings in this period") }
             } else {
               val maxMs = snapshot.videoStats.firstOrNull()?.durationMs?.coerceAtLeast(1L) ?: 1L
               itemsIndexed(snapshot.videoStats.take(30), key = { _, it -> "vid_${it.mediaKey}" }) { index, item ->
@@ -366,7 +368,7 @@ object WatchStatsScreen : Screen {
           }
           WatchDetailTab.SESSIONS -> {
             if (snapshot.sessionsInRange.isEmpty()) {
-              item { EmptyDetailHint("当前周期内暂无观看记录") }
+              item { EmptyDetailHint("No watch records in this period") }
             } else {
               items(snapshot.sessionsInRange.take(50), key = { "sess_${it.id}" }) { session ->
                 SessionStatRow(session)
@@ -406,8 +408,8 @@ object WatchStatsScreen : Screen {
     if (showClearConfirmDialog) {
       AlertDialog(
         onDismissRequest = { showClearConfirmDialog = false },
-        title = { Text("清空观看统计？") },
-        text = { Text("此操作会删除所有历史观看时长记录，且无法恢复。不会影响视频文件与播放进度。") },
+        title = { Text("Clear watch statistics?") },
+        text = { Text("This deletes all recorded watch duration history and cannot be undone. Video files and playback progress will not be affected.") },
         confirmButton = {
           Button(
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -416,17 +418,17 @@ object WatchStatsScreen : Screen {
               scope.launch(Dispatchers.IO) {
                 watchSessionDao.clearAll()
                 withContext(Dispatchers.Main) {
-                  Toast.makeText(context, "已清空全部观看统计记录", Toast.LENGTH_SHORT).show()
+                  Toast.makeText(context, "Watch statistics cleared", Toast.LENGTH_SHORT).show()
                 }
               }
             },
           ) {
-            Text("清空")
+            Text("Clear")
           }
         },
         dismissButton = {
           TextButton(onClick = { showClearConfirmDialog = false }) {
-            Text("取消")
+            Text("Cancel")
           }
         },
       )
@@ -503,12 +505,12 @@ private fun WatchTrendCard(
       ) {
         Column {
           Text(
-            text = "${snapshot.range.label}观看趋势",
+            text = "${snapshot.range.label} Trend",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
           )
           Text(
-            text = "点击任意柱条查看对应明细",
+            text = "Tap a bar to view details",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -528,7 +530,6 @@ private fun WatchTrendCard(
         }
       }
 
-      // 柱状图主体
       val scrollable = bars.size > 7
       val rowModifier = Modifier
         .fillMaxWidth()
@@ -600,7 +601,7 @@ private fun WatchTrendCard(
         }
       }
 
-      // 选中柱条详情
+      // Selected bar details
       if (activeBar != null) {
         Surface(
           shape = RoundedCornerShape(10.dp),
@@ -617,7 +618,11 @@ private fun WatchTrendCard(
             ) {
               Text(activeBar.key, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
               Text(
-                text = if (activeBar.sessionCount > 0) "${activeBar.sessionCount} 次播放" else "暂无记录",
+                text = when {
+                  activeBar.sessionCount == 1 -> "1 session"
+                  activeBar.sessionCount > 1 -> "${activeBar.sessionCount} sessions"
+                  else -> "No records"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -672,9 +677,9 @@ private fun WatchHeatmapCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column {
-          Text("近 12 周活跃度", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+          Text("Last 12 Weeks Activity", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
           Text(
-            text = "共活跃 $activeDays 天",
+            text = "$activeDays active ${if (activeDays == 1) "day" else "days"}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -683,7 +688,7 @@ private fun WatchHeatmapCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Text("少", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text("Less", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           listOf(0f, 0.30f, 0.62f, 1f).forEach { alpha ->
             Box(
               modifier = Modifier
@@ -698,11 +703,10 @@ private fun WatchHeatmapCard(
                 ),
             )
           }
-          Text("多", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text("More", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }
 
-      // 12 列 × 7 行热力网格
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -742,11 +746,11 @@ private fun WatchHeatmapCard(
       Text(
         text = selectedDay?.let {
           if (it.durationMs > 0L) {
-            "${it.dayKey}：观看 ${WatchStatsCalculator.formatDurationCompact(it.durationMs)}"
+            "${it.dayKey}: ${WatchStatsCalculator.formatDurationCompact(it.durationMs)}"
           } else {
-            "${it.dayKey}：无观看记录"
+            "${it.dayKey}: No activity"
           }
-        } ?: "点击任意方格查看当日观看时长",
+        } ?: "Tap a cell to view watch time",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -774,9 +778,9 @@ private fun WatchHourlyCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("观看时段分布", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("Watch Time by Hour", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Text(
-          text = "常看：$peakHourRangeLabel",
+          text = "Peak: $peakHourRangeLabel",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -788,7 +792,7 @@ private fun WatchHourlyCard(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.Bottom,
       ) {
-        hourlyMs.forEachIndexed { _, ms ->
+        hourlyMs.forEach { ms ->
           val frac = if (ms > 0L) (ms.toFloat() / maxMs).coerceIn(0.10f, 1f) else 0.04f
           Box(
             modifier = Modifier
@@ -856,7 +860,7 @@ private fun FolderStatRow(item: FolderWatchStat) {
           .clip(RoundedCornerShape(3.dp)),
       )
       Text(
-        text = "${item.videoCount} 个视频 · ${item.completedVideoCount} 个完播",
+        text = "${item.videoCount} ${if (item.videoCount == 1) "video" else "videos"} · ${item.completedVideoCount} completed",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -917,8 +921,8 @@ private fun VideoStatRow(rank: Int, item: VideoWatchStat, maxMs: Long) {
         Text(
           text = buildString {
             append(item.folderName)
-            append(" · ${item.watchCount} 次")
-            if (item.completed) append(" · 已完播")
+            append(" · ${item.watchCount} ${if (item.watchCount == 1) "session" else "sessions"}")
+            if (item.completed) append(" · Completed")
           },
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -965,7 +969,7 @@ private fun SessionStatRow(session: WatchSessionEntity) {
           text = buildString {
             append("${session.dayKey} $startText–$endText")
             append(" · ${String.format(Locale.US, "%.2f", session.avgSpeed)}x")
-            if (session.completed) append(" · 完播")
+            if (session.completed) append(" · Completed")
           },
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1017,24 +1021,24 @@ private fun WatchStatsSettingsDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("统计设置", fontWeight = FontWeight.Bold) },
+    title = { Text("Statistics Settings", fontWeight = FontWeight.Bold) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SettingSwitchRow(
-          title = "启用观看时长统计",
-          subtitle = "关闭后暂停记录新的播放会话",
+          title = "Enable watch statistics",
+          subtitle = "Pause recording new playback sessions when disabled",
           checked = enabled,
           onCheckedChange = { preferences.watchStatsEnabled.set(it) },
         )
         SettingSwitchRow(
-          title = "计入后台播放时长",
-          subtitle = "切后台或锁屏继续播放音频时累计",
+          title = "Count background playback",
+          subtitle = "Keep tracking while audio plays in the background",
           checked = countBg,
           onCheckedChange = { preferences.watchStatsCountBackground.set(it) },
         )
         SettingSwitchRow(
-          title = "按倍速折算时长",
-          subtitle = "关闭按真实流逝秒数统计，开启按视频进度计算",
+          title = "Speed-adjusted duration",
+          subtitle = "Off counts real elapsed time; on counts video progress",
           checked = speedAdjusted,
           onCheckedChange = { preferences.watchStatsUseSpeedAdjusted.set(it) },
         )
@@ -1050,7 +1054,7 @@ private fun WatchStatsSettingsDialog(
           ) {
             Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("导出 JSON")
+            Text("JSON")
           }
           OutlinedButton(
             onClick = onExportCsv,
@@ -1059,7 +1063,7 @@ private fun WatchStatsSettingsDialog(
           ) {
             Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("导出 CSV")
+            Text("CSV")
           }
         }
         TextButton(
@@ -1070,13 +1074,13 @@ private fun WatchStatsSettingsDialog(
         ) {
           Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(4.dp))
-          Text("清空历史统计数据")
+          Text("Clear watch history")
         }
       }
     },
     confirmButton = {
       Button(onClick = onDismiss) {
-        Text("完成")
+        Text("Done")
       }
     },
   )
@@ -1129,20 +1133,20 @@ private suspend fun exportWatchStatsFile(
         put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
       }
       val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        ?: error("无法创建下载目录文件")
+        ?: error("Unable to create file in Downloads")
       context.contentResolver.openOutputStream(uri)?.use { out ->
         out.write(bytes)
         out.flush()
-      } ?: error("无法写入文件")
-      "已导出至 Download/$fileName"
+      } ?: error("Unable to write file")
+      "Exported to Download/$fileName"
     } else {
       val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
       if (!dir.exists()) dir.mkdirs()
       val file = File(dir, fileName)
       file.writeBytes(bytes)
-      "已导出至 ${file.absolutePath}"
+      "Exported to ${file.absolutePath}"
     }
   }.getOrElse { e ->
-    "导出失败: ${e.message}"
+    "Export failed: ${e.message}"
   }
 }

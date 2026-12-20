@@ -119,17 +119,17 @@ object PreferencesScreen : Screen {
             }
           }
           
-          // [Patch Watch-Stats] 观看时长统计入口（置于设置页顶部，搜索栏下方）
+          // [Patch Watch-Stats] Watch statistics entry placed at top of Settings, below search bar
           item {
             PreferenceCard {
               Preference(
-                title = { Text(text = "观看统计") },
+                title = { Text(text = "Watch Statistics") },
                 summary = {
                   Text(
                     text = if (totalWatchedMs > 0L) {
-                      "累计观看 ${WatchStatsCalculator.formatDurationCompact(totalWatchedMs)} · 点击查看趋势与明细"
+                      "Total watched: ${WatchStatsCalculator.formatDurationCompact(totalWatchedMs)}"
                     } else {
-                      "查看每日观看趋势、活跃热力图与视频排行"
+                      "View trends, activity heatmap, and rankings"
                     },
                     color = MaterialTheme.colorScheme.outline,
                   )

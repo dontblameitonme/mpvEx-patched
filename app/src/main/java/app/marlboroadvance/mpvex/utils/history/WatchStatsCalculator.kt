@@ -14,11 +14,11 @@ import kotlin.math.roundToInt
  * [Patch Watch-Stats] 观看时长统计聚合计算、格式化与导出工具（纯 Kotlin，可直接进行 JVM 单元测试）。
  */
 enum class WatchStatsRange(val label: String) {
-  TODAY("今日"),
-  WEEK("本周"),
-  MONTH("本月"),
-  YEAR("今年"),
-  ALL("全部"),
+  TODAY("Today"),
+  WEEK("Week"),
+  MONTH("Month"),
+  YEAR("Year"),
+  ALL("All"),
 }
 
 data class WatchTrendBar(
@@ -90,16 +90,16 @@ object WatchStatsCalculator {
     val lower = trimmed.lowercase(Locale.ROOT)
     return when {
       lower.startsWith("http://") || lower.startsWith("https://") ||
-        lower.startsWith("rtsp://") || lower.startsWith("rtmp://") -> "网络视频"
+        lower.startsWith("rtsp://") || lower.startsWith("rtmp://") -> "Network Streams"
       lower.startsWith("smb://") || lower.startsWith("ftp://") ||
-        lower.startsWith("webdav://") || lower.startsWith("dav://") -> "局域网/网盘"
-      lower.startsWith("content://") -> "外部文件"
+        lower.startsWith("webdav://") || lower.startsWith("dav://") -> "SMB / WebDAV"
+      lower.startsWith("content://") -> "External Files"
       trimmed.contains('/') || trimmed.contains('\\') -> {
         val normalized = trimmed.replace('\\', '/')
         val parent = File(normalized).parentFile?.name?.trim()
-        if (!parent.isNullOrBlank()) parent else "其他目录"
+        if (!parent.isNullOrBlank()) parent else "Other"
       }
-      else -> if (videoTitle.contains("http", ignoreCase = true)) "网络视频" else "本地视频"
+      else -> if (videoTitle.contains("http", ignoreCase = true)) "Network Streams" else "Local Videos"
     }
   }
 
@@ -169,7 +169,7 @@ object WatchStatsCalculator {
           end = today,
           prevStart = prevStart,
           prevEnd = prevEnd,
-          label = "${today.year}年${today.monthValue}月",
+          label = today.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)),
         )
       }
       WatchStatsRange.YEAR -> {
@@ -179,7 +179,7 @@ object WatchStatsCalculator {
           end = today,
           prevStart = start.minusYears(1),
           prevEnd = today.minusYears(1),
-          label = "${today.year}年",
+          label = "${today.year}",
         )
       }
       WatchStatsRange.ALL -> {
@@ -189,7 +189,7 @@ object WatchStatsCalculator {
           end = today,
           prevStart = null,
           prevEnd = null,
-          label = "全部记录",
+          label = "All Time",
         )
       }
     }
@@ -260,7 +260,7 @@ object WatchStatsCalculator {
 
     // 按文件夹/剧集统计
     val folderStats = sessionsInRange
-      .groupBy { it.folderName.ifBlank { "其他目录" } }
+      .groupBy { it.folderName.ifBlank { "Other" } }
       .map { (folder, list) ->
         val folderMs = list.sumOf { it.watchedDurationMs }
         val videosInFolder = list.groupBy { it.mediaKey }
@@ -377,7 +377,7 @@ object WatchStatsCalculator {
         }
       }
       WatchStatsRange.WEEK -> {
-        val weekLabels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+        val weekLabels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         val byDate = sessions.groupBy { sessionDate(it) }
         (0L..6L).map { offset ->
           val d = startDate.plusDays(offset)
@@ -392,13 +392,14 @@ object WatchStatsCalculator {
           val wStart = (weekIdx - 1) * 7 + 1
           val wEnd = (weekIdx * 7).coerceAtMost(totalDays)
           val matched = sessions.filter { sessionDate(it).dayOfMonth in wStart..wEnd }
-          makeBar("第${weekIdx}周", matched)
+          makeBar("W$weekIdx", matched)
         }
       }
       WatchStatsRange.YEAR -> {
+        val monthLabels = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
         val byMonth = sessions.groupBy { sessionDate(it).monthValue }
         (1..12).map { m ->
-          makeBar("${m}月", byMonth[m].orEmpty())
+          makeBar(monthLabels[m - 1], byMonth[m].orEmpty())
         }
       }
       WatchStatsRange.ALL -> {
@@ -427,7 +428,7 @@ object WatchStatsCalculator {
   }
 
   private fun computePeakHourRange(hourly: LongArray): String {
-    if (hourly.all { it == 0L }) return "暂无数据"
+    if (hourly.all { it == 0L }) return "No data"
     var bestStart = 0
     var bestSum = -1L
     for (start in 0..21) {
@@ -480,6 +481,50 @@ object WatchStatsCalculator {
     }
     sb.append("]\n")
     return sb.toString()
+  }
+
+  data class MergeResult(
+    val toUpsert: List<WatchSessionEntity>,
+    val skippedCount: Int,
+  )
+
+  /**
+   * [Patch Watch-Stats] 备份导入去重合并策略：
+   * 以 `(mediaKey, startTimeMs)` 作为会话唯一标识：
+   * - 本地不存在：新增插入（id = 0，交给 Room 自增）；
+   * - 本地已存在且导入记录的 watchedDurationMs 更大：保留本地 id 并更新该记录；
+   * - 本地已存在且时长相同或更短：跳过，避免重复导入导致总时长翻倍。
+   */
+  fun mergeImportedSessions(
+    existing: List<WatchSessionEntity>,
+    imported: List<WatchSessionEntity>,
+  ): MergeResult {
+    val existingByKey = existing.associateBy { it.mediaKey to it.startTimeMs }.toMutableMap()
+    val toUpsert = mutableListOf<WatchSessionEntity>()
+    var skipped = 0
+
+    for (candidate in imported) {
+      if (candidate.watchedDurationMs <= 0L) {
+        skipped++
+        continue
+      }
+      val key = candidate.mediaKey to candidate.startTimeMs
+      val current = existingByKey[key]
+      when {
+        current == null -> {
+          val newRow = candidate.copy(id = 0L)
+          toUpsert.add(newRow)
+          existingByKey[key] = newRow
+        }
+        candidate.watchedDurationMs > current.watchedDurationMs -> {
+          val updated = candidate.copy(id = current.id)
+          toUpsert.add(updated)
+          existingByKey[key] = updated
+        }
+        else -> skipped++
+      }
+    }
+    return MergeResult(toUpsert = toUpsert, skippedCount = skipped)
   }
 
   private fun csvEscape(raw: String): String {

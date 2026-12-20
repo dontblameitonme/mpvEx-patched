@@ -144,7 +144,8 @@ object AdvancedPreferencesScreen : Screen {
               .verticalScroll(rememberScrollState()),
           ) {
             Text(
-              "Successfully exported ${exportStats?.totalExported} items!\n\n"
+              "Successfully exported ${exportStats?.totalExported} items!\n" +
+                "Watch sessions: ${exportStats?.watchSessionsExported ?: 0}\n\n"
             )
           }
         },
@@ -164,6 +165,8 @@ object AdvancedPreferencesScreen : Screen {
         text = {
           Text(
             "Successfully imported: ${importStats?.imported}\n" +
+              "Watch sessions imported: ${importStats?.watchSessionsImported ?: 0}\n" +
+              "Watch sessions skipped (duplicates): ${importStats?.watchSessionsSkipped ?: 0}\n" +
               "Failed: ${importStats?.failed}\n" +
               "Version: ${importStats?.version}\n\n" +
               "Please restart the app for all changes to take effect.",
@@ -258,7 +261,7 @@ object AdvancedPreferencesScreen : Screen {
                 title = { Text(text = "Export Settings") },
                 summary = { 
                   Text(
-                    text = "Export settings to an XML file",
+                    text = "Export settings, network connections, and watch history to an XML file",
                     color = MaterialTheme.colorScheme.outline,
                   ) 
                 },
@@ -280,7 +283,7 @@ object AdvancedPreferencesScreen : Screen {
                 title = { Text(text = "Import Settings") },
                 summary = { 
                   Text(
-                    text = "Import settings from an XML file",
+                    text = "Import settings, network connections, and watch history from an XML file",
                     color = MaterialTheme.colorScheme.outline,
                   ) 
                 },

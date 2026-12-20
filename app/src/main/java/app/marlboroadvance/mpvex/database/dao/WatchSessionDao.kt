@@ -15,6 +15,9 @@ interface WatchSessionDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsert(session: WatchSessionEntity): Long
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(sessions: List<WatchSessionEntity>)
+
   @Query("SELECT * FROM watch_sessions ORDER BY startTimeMs DESC")
   fun observeAllSessions(): Flow<List<WatchSessionEntity>>
 

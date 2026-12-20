@@ -159,7 +159,50 @@ class WatchStatsTest {
     assertEquals("45m", WatchStatsCalculator.formatDurationCompact(45 * 60_000L))
     assertEquals("2h", WatchStatsCalculator.formatDurationCompact(120 * 60_000L))
     assertEquals("2h 15m", WatchStatsCalculator.formatDurationCompact(135 * 60_000L))
-    assertEquals("网络视频", WatchStatsCalculator.extractFolderName("https://example.com/v.mp4", "v.mp4"))
-    assertEquals("局域网/网盘", WatchStatsCalculator.extractFolderName("smb://nas/movies/a.mkv", "a.mkv"))
+    assertEquals("Network Streams", WatchStatsCalculator.extractFolderName("https://example.com/v.mp4", "v.mp4"))
+    assertEquals("SMB / WebDAV", WatchStatsCalculator.extractFolderName("smb://nas/movies/a.mkv", "a.mkv"))
+    assertEquals("External Files", WatchStatsCalculator.extractFolderName("content://media/external/video/media/1", "a.mkv"))
+  }
+
+  @Test
+  fun mergeImportedSessions_deduplicatesAndKeepsLongerDuration() {
+    fun row(id: Long, key: String, startMs: Long, durMs: Long, completed: Boolean = false) = WatchSessionEntity(
+      id = id,
+      mediaKey = key,
+      videoTitle = key.substringAfterLast('/'),
+      folderName = "Movies",
+      filePath = key,
+      startTimeMs = startMs,
+      endTimeMs = startMs + durMs,
+      watchedDurationMs = durMs,
+      videoDurationMs = durMs,
+      avgSpeed = 1.0,
+      completed = completed,
+      dayKey = "2026-12-20",
+      hourOfDay = 20,
+    )
+
+    val existing = listOf(
+      row(10L, "/Movies/A.mkv", 1_000L, 60_000L),
+      row(11L, "/Movies/B.mkv", 2_000L, 120_000L),
+    )
+    val imported = listOf(
+      row(99L, "/Movies/A.mkv", 1_000L, 60_000L), // exact duplicate -> skip
+      row(98L, "/Movies/B.mkv", 2_000L, 180_000L, completed = true), // longer -> update keeping id=11
+      row(97L, "/Movies/C.mkv", 3_000L, 45_000L), // new -> insert with id=0
+    )
+
+    val result = WatchStatsCalculator.mergeImportedSessions(existing, imported)
+    assertEquals(1, result.skippedCount)
+    assertEquals(2, result.toUpsert.size)
+
+    val updatedB = result.toUpsert.first { it.mediaKey == "/Movies/B.mkv" }
+    assertEquals(11L, updatedB.id)
+    assertEquals(180_000L, updatedB.watchedDurationMs)
+    assertTrue(updatedB.completed)
+
+    val newC = result.toUpsert.first { it.mediaKey == "/Movies/C.mkv" }
+    assertEquals(0L, newC.id)
+    assertEquals(45_000L, newC.watchedDurationMs)
   }
 }

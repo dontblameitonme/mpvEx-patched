@@ -4,9 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.util.Xml
 import app.marlboroadvance.mpvex.database.MpvExDatabase
+import app.marlboroadvance.mpvex.database.entities.WatchSessionEntity
 import app.marlboroadvance.mpvex.domain.network.NetworkConnection
 import app.marlboroadvance.mpvex.domain.network.NetworkProtocol
 import app.marlboroadvance.mpvex.preferences.preference.PreferenceStore
+import app.marlboroadvance.mpvex.utils.history.WatchStatsCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -30,6 +32,8 @@ class SettingsManager(
     private const val TAG_DATABASE = "database"
     private const val TAG_NETWORK_CONNECTIONS = "networkConnections"
     private const val TAG_NETWORK_CONNECTION = "networkConnection"
+    private const val TAG_WATCH_SESSIONS = "watchSessions"
+    private const val TAG_WATCH_SESSION = "watchSession"
     
     private const val ATTR_KEY = "key"
     private const val ATTR_TYPE = "type"
@@ -111,6 +115,16 @@ class SettingsManager(
     }
     serializer.endTag(null, TAG_NETWORK_CONNECTIONS)
 
+    // [Patch Watch-Stats] 备份观看时长会话记录
+    val watchSessions = database.watchSessionDao().getAllSessions()
+    serializer.startTag(null, TAG_WATCH_SESSIONS)
+    watchSessions.forEach { session ->
+      writeWatchSession(serializer, session)
+      exportedCount++
+      exportedKeys.add("watchSession:${session.dayKey}:${session.videoTitle}")
+    }
+    serializer.endTag(null, TAG_WATCH_SESSIONS)
+
     serializer.endTag(null, TAG_DATABASE)
 
     serializer.endTag(null, TAG_ROOT)
@@ -120,6 +134,7 @@ class SettingsManager(
     return ExportStats(
       totalExported = exportedCount,
       exportedKeys = exportedKeys,
+      watchSessionsExported = watchSessions.size,
     )
   }
 
@@ -187,6 +202,26 @@ class SettingsManager(
     serializer.endTag(null, TAG_NETWORK_CONNECTION)
   }
 
+  private fun writeWatchSession(
+    serializer: XmlSerializer,
+    session: WatchSessionEntity,
+  ) {
+    serializer.startTag(null, TAG_WATCH_SESSION)
+    serializer.attribute(null, "mediaKey", session.mediaKey)
+    serializer.attribute(null, "videoTitle", session.videoTitle)
+    serializer.attribute(null, "folderName", session.folderName)
+    serializer.attribute(null, "filePath", session.filePath)
+    serializer.attribute(null, "startTimeMs", session.startTimeMs.toString())
+    serializer.attribute(null, "endTimeMs", session.endTimeMs.toString())
+    serializer.attribute(null, "watchedDurationMs", session.watchedDurationMs.toString())
+    serializer.attribute(null, "videoDurationMs", session.videoDurationMs.toString())
+    serializer.attribute(null, "avgSpeed", session.avgSpeed.toString())
+    serializer.attribute(null, "completed", session.completed.toString())
+    serializer.attribute(null, "dayKey", session.dayKey)
+    serializer.attribute(null, "hourOfDay", session.hourOfDay.toString())
+    serializer.endTag(null, TAG_WATCH_SESSION)
+  }
+
   private suspend fun readSettingsFromXml(inputStream: InputStream): ImportStats {
     val parser: XmlPullParser = Xml.newPullParser()
     parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -196,6 +231,7 @@ class SettingsManager(
     var eventType = parser.eventType
 
     val networkConnections = mutableListOf<NetworkConnection>()
+    val watchSessions = mutableListOf<WatchSessionEntity>()
 
     while (eventType != XmlPullParser.END_DOCUMENT) {
       when (eventType) {
@@ -223,6 +259,14 @@ class SettingsManager(
                 stats.errors.add("Failed to import network connection: ${e.message}")
               }
             }
+            TAG_WATCH_SESSION -> {
+              try {
+                readWatchSession(parser)?.let { watchSessions.add(it) }
+              } catch (e: Exception) {
+                stats.failed++
+                stats.errors.add("Failed to import watch session: ${e.message}")
+              }
+            }
           }
         }
       }
@@ -233,6 +277,16 @@ class SettingsManager(
     try {
       if (networkConnections.isNotEmpty()) {
         database.networkConnectionDao().insertAll(networkConnections)
+      }
+      if (watchSessions.isNotEmpty()) {
+        val existingSessions = database.watchSessionDao().getAllSessions()
+        val mergeResult = WatchStatsCalculator.mergeImportedSessions(existingSessions, watchSessions)
+        if (mergeResult.toUpsert.isNotEmpty()) {
+          database.watchSessionDao().insertAll(mergeResult.toUpsert)
+        }
+        stats.watchSessionsImported = mergeResult.toUpsert.size
+        stats.watchSessionsSkipped = mergeResult.skippedCount
+        stats.imported += mergeResult.toUpsert.size
       }
     } catch (e: Exception) {
       stats.failed++
@@ -293,6 +347,39 @@ class SettingsManager(
     )
   }
 
+  private fun readWatchSession(parser: XmlPullParser): WatchSessionEntity? {
+    val mediaKey = parser.getAttributeValue(null, "mediaKey") ?: return null
+    val videoTitle = parser.getAttributeValue(null, "videoTitle") ?: mediaKey
+    val startTimeMs = parser.getAttributeValue(null, "startTimeMs")?.toLongOrNull() ?: return null
+    val watchedDurationMs = parser.getAttributeValue(null, "watchedDurationMs")?.toLongOrNull() ?: 0L
+    if (watchedDurationMs <= 0L) return null
+    val endTimeMs = parser.getAttributeValue(null, "endTimeMs")?.toLongOrNull() ?: (startTimeMs + watchedDurationMs)
+    val filePath = parser.getAttributeValue(null, "filePath") ?: mediaKey
+    val folderName = parser.getAttributeValue(null, "folderName")
+      ?.takeIf { it.isNotBlank() }
+      ?: WatchStatsCalculator.extractFolderName(filePath, videoTitle)
+    val dayKey = parser.getAttributeValue(null, "dayKey")
+      ?.takeIf { it.isNotBlank() }
+      ?: WatchStatsCalculator.toDayKey(startTimeMs)
+    val hourOfDay = parser.getAttributeValue(null, "hourOfDay")?.toIntOrNull()?.coerceIn(0, 23)
+      ?: WatchStatsCalculator.toHourOfDay(startTimeMs)
+    return WatchSessionEntity(
+      id = 0L,
+      mediaKey = mediaKey,
+      videoTitle = videoTitle,
+      folderName = folderName,
+      filePath = filePath,
+      startTimeMs = startTimeMs,
+      endTimeMs = endTimeMs,
+      watchedDurationMs = watchedDurationMs,
+      videoDurationMs = parser.getAttributeValue(null, "videoDurationMs")?.toLongOrNull() ?: 0L,
+      avgSpeed = parser.getAttributeValue(null, "avgSpeed")?.toDoubleOrNull() ?: 1.0,
+      completed = parser.getAttributeValue(null, "completed")?.toBoolean() ?: false,
+      dayKey = dayKey,
+      hourOfDay = hourOfDay,
+    )
+  }
+
   fun getDefaultExportFilename(): String {
     val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
     return "mpvEx_settings_${dateFormat.format(Date())}.xml"
@@ -302,11 +389,14 @@ class SettingsManager(
     var imported: Int = 0,
     var failed: Int = 0,
     var version: String = "unknown",
+    var watchSessionsImported: Int = 0,
+    var watchSessionsSkipped: Int = 0,
     val errors: MutableList<String> = mutableListOf(),
   )
 
   data class ExportStats(
     val totalExported: Int,
     val exportedKeys: List<String>,
+    val watchSessionsExported: Int = 0,
   )
 }
