@@ -1,5 +1,6 @@
 package app.marlboroadvance.mpvex.ui.player.controls.components.sheets
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
@@ -35,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.marlboroadvance.mpvex.R
 import app.marlboroadvance.mpvex.presentation.components.PlayerSheet
+import app.marlboroadvance.mpvex.ui.player.AspectRatioCycle
 import app.marlboroadvance.mpvex.ui.player.VideoAspect
 import app.marlboroadvance.mpvex.ui.theme.spacing
 
@@ -60,6 +64,8 @@ fun AspectRatioSheet(
   customCropRatio: Double?,
   customCropText: String,
   currentVideoAspect: VideoAspect,
+  cycleModes: Set<String> = AspectRatioCycle.DEFAULT_KEYS,
+  onToggleCycleMode: (VideoAspect) -> Unit = {},
   onSelectRatio: (Double) -> Unit,
   onAddCustomRatio: (String, Double) -> Unit,
   onDeleteCustomRatio: (AspectRatio) -> Unit,
@@ -102,6 +108,17 @@ fun AspectRatioSheet(
         customCropText = customCropText,
         isCropActive = currentVideoAspect == VideoAspect.Custom,
         onApplyCrop = onApplyCropRatio,
+        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
+      )
+
+      HorizontalDivider(
+        modifier = Modifier.padding(vertical = MaterialTheme.spacing.medium),
+      )
+
+      // ==================== Click Cycle Modes (点击切换模式) ====================
+      CycleModesSection(
+        cycleModes = cycleModes,
+        onToggleMode = onToggleCycleMode,
         modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
       )
 
@@ -179,6 +196,58 @@ fun AspectRatioSheet(
         onAdd = onAddCustomRatio,
         modifier = Modifier.padding(top = MaterialTheme.spacing.medium),
       )
+    }
+  }
+}
+
+@Composable
+private fun CycleModesSection(
+  cycleModes: Set<String>,
+  onToggleMode: (VideoAspect) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val enabledModes = remember(cycleModes) { AspectRatioCycle.parseEnabledModes(cycleModes) }
+
+  Column(modifier = modifier.fillMaxWidth()) {
+    Text(
+      text = stringResource(R.string.player_sheets_aspect_cycle_modes),
+      style = MaterialTheme.typography.titleSmall,
+    )
+    Text(
+      text = stringResource(R.string.player_sheets_aspect_cycle_modes_summary),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(top = 2.dp, bottom = MaterialTheme.spacing.extraSmall),
+    )
+
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+    ) {
+      items(AspectRatioCycle.DEFAULT_ORDER, key = { it.name }) { mode ->
+        val selected = mode in enabledModes
+        FilterChip(
+          selected = selected,
+          onClick = {
+            if (selected && enabledModes.size <= 1) {
+              Toast.makeText(
+                context,
+                context.getString(R.string.player_sheets_aspect_cycle_min_one),
+                Toast.LENGTH_SHORT,
+              ).show()
+            } else {
+              onToggleMode(mode)
+            }
+          },
+          label = { Text(stringResource(mode.titleRes)) },
+          leadingIcon =
+            if (selected) {
+              { Icon(Icons.Default.Check, contentDescription = null) }
+            } else {
+              null
+            },
+        )
+      }
     }
   }
 }

@@ -215,6 +215,7 @@ fun PlayerSheets(
       val currentRatio by viewModel.currentAspectRatio.composeCollectAsState()
       val customCropRatio by playerPreferences.customCropAspectRatio.collectAsState()
       val customCropText by playerPreferences.customCropAspectRatioText.collectAsState()
+      val cycleModesSet by playerPreferences.aspectRatioCycleModes.collectAsState()
       val videoAspect by viewModel.videoAspect.composeCollectAsState()
       val customRatios =
         customRatiosSet.mapNotNull { str ->
@@ -236,6 +237,12 @@ fun PlayerSheets(
         customCropRatio = customCropRatio,
         customCropText = customCropText,
         currentVideoAspect = videoAspect,
+        cycleModes = cycleModesSet,
+        onToggleCycleMode = { mode ->
+          app.marlboroadvance.mpvex.ui.player.AspectRatioCycle.toggleMode(cycleModesSet, mode)?.let { updated ->
+            playerPreferences.aspectRatioCycleModes.set(updated)
+          }
+        },
         onSelectRatio = { ratio ->
           if (ratio < 0) {
             // Default selected - apply Fit mode

@@ -90,19 +90,17 @@ fun SeekbarWithTimers(
   val animatedPosition = remember { Animatable(position) }
   val scope = rememberCoroutineScope()
 
-  // Only animate position updates when user is not interacting
+  // Only animate position updates when user is not interacting; new ticks cancel the previous animation
   LaunchedEffect(position, isUserInteracting) {
     if (!isUserInteracting && position != animatedPosition.value) {
-      scope.launch {
-        animatedPosition.animateTo(
-          targetValue = position,
-          animationSpec =
-            tween(
-              durationMillis = 200,
-              easing = LinearEasing,
-            ),
-        )
-      }
+      animatedPosition.animateTo(
+        targetValue = position,
+        animationSpec =
+          tween(
+            durationMillis = 200,
+            easing = LinearEasing,
+          ),
+      )
     }
   }
 

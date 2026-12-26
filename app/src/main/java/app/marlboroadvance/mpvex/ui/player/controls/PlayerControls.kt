@@ -71,6 +71,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -168,10 +169,6 @@ fun PlayerControls(
   val seekBarShown by viewModel.seekBarShown.collectAsState()
   val pausedForCache by MPVLib.propBoolean["paused-for-cache"].collectAsState()
   val paused by MPVLib.propBoolean["pause"].collectAsState()
-  val duration by MPVLib.propInt["duration"].collectAsState()
-  val position by MPVLib.propInt["time-pos"].collectAsState()
-  val precisePosition by viewModel.precisePosition.collectAsState()
-  val preciseDuration by viewModel.preciseDuration.collectAsState()
   val playbackSpeed by MPVLib.propFloat["speed"].collectAsState()
   val doubleTapSeekAmount by viewModel.doubleTapSeekAmount.collectAsState()
   val showDoubleTapOvals by playerPreferences.showDoubleTapOvals.collectAsState()
@@ -261,6 +258,25 @@ fun PlayerControls(
     }
   }
 
+  val playPauseIcon = AnimatedImageVector.animatedVectorResource(R.drawable.anim_play_to_pause)
+  val controlsBackdropBrush =
+    remember {
+      Brush.verticalGradient(
+        Pair(0f, Color.Black),
+        Pair(.4f, Color.Transparent),
+        Pair(.6f, Color.Transparent),
+        Pair(1f, Color.Black),
+      )
+    }
+  val buttonShadowBrush =
+    remember {
+      Brush.radialGradient(
+        0.0f to Color.Black.copy(alpha = 0.3f),
+        0.7f to Color.Transparent,
+        1.0f to Color.Transparent,
+      )
+    }
+
   val transparentOverlay by animateFloatAsState(
     if (controlsShown && !areControlsLocked) .8f else 0f,
     animationSpec = playerControlsExitAnimationSpec(),
@@ -292,12 +308,7 @@ fun PlayerControls(
           modifier
             .fillMaxSize()
             .background(
-              Brush.verticalGradient(
-                Pair(0f, Color.Black),
-                Pair(.4f, Color.Transparent),
-                Pair(.6f, Color.Transparent),
-                Pair(1f, Color.Black),
-              ),
+              controlsBackdropBrush,
               alpha = transparentOverlay,
             ),
       ) {
@@ -634,7 +645,7 @@ fun PlayerControls(
             },
         ) {
           val showLoadingCircle by playerPreferences.showLoadingCircle.collectAsState()
-          val icon = AnimatedImageVector.animatedVectorResource(R.drawable.anim_play_to_pause)
+          val icon = playPauseIcon
           val interaction = remember { MutableInteractionSource() }
 
           when {
@@ -645,12 +656,7 @@ fun PlayerControls(
             }
 
             else -> {
-              val buttonShadow =
-                Brush.radialGradient(
-                  0.0f to Color.Black.copy(alpha = 0.3f),
-                  0.7f to Color.Transparent,
-                  1.0f to Color.Transparent,
-                )
+              val buttonShadow = buttonShadowBrush
 
               if (playlistMode && viewModel.hasPlaylistSupport()) {
                 androidx.compose.foundation.layout.Row(
@@ -897,45 +903,17 @@ fun PlayerControls(
                 end.linkTo(parent.end, spacing.large)
               },
         ) {
-          val invertDuration by playerPreferences.invertDuration.collectAsState()
-          val seekbarStyle by appearancePreferences.seekbarStyle.collectAsState()
-          var wasPlayerAlreadyPaused by remember { mutableStateOf(false) }
-
-          SeekbarWithTimers(
-            position = precisePosition,
-            duration = if (preciseDuration > 0) preciseDuration else duration?.toFloat() ?: 0f,
-            onValueChange = {
-              if (!isSeeking) {
-                // First drag frame - pause playback
-                wasPlayerAlreadyPaused = paused ?: false
-                if (!wasPlayerAlreadyPaused) {
-                  viewModel.pause()
-                }
-              }
-              isSeeking = true
-              resetControlsTimestamp = System.currentTimeMillis()
-              viewModel.seekTo(it.toInt())
-            },
-            onValueChangeFinished = {
-              isSeeking = false
-              resetControlsTimestamp = System.currentTimeMillis()
-              // Unpause if it wasn't paused before seeking
-              if (!wasPlayerAlreadyPaused) {
-                viewModel.unpause()
-              }
-              viewModel.showControls()
-            },
-            timersInverted = Pair(false, invertDuration),
-            durationTimerOnCLick = {
-              resetControlsTimestamp = System.currentTimeMillis()
-              playerPreferences.invertDuration.set(!invertDuration)
-            },
-            positionTimerOnClick = {},
-            chapters = chapters.toImmutableList(),
-            paused = paused ?: false,
-            seekbarStyle = seekbarStyle,
-            loopStart = abLoopA?.toFloat(),
-            loopEnd = abLoopB?.toFloat(),
+          PlayerSeekbarSlot(
+            viewModel = viewModel,
+            playerPreferences = playerPreferences,
+            appearancePreferences = appearancePreferences,
+            chapters = chapters,
+            paused = paused,
+            isSeeking = isSeeking,
+            onSeekingChanged = { isSeeking = it },
+            onResetControlsTimestamp = { resetControlsTimestamp = System.currentTimeMillis() },
+            abLoopA = abLoopA,
+            abLoopB = abLoopB,
           )
         }
 
@@ -1205,57 +1183,140 @@ fun PlayerControls(
     }
 
     val sheetShown by viewModel.sheetShown.collectAsState()
-    val subtitles by viewModel.subtitleTracks.collectAsState(persistentListOf())
-    val audioTracks by viewModel.audioTracks.collectAsState(persistentListOf())
-    val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
-    val speedPresets by playerPreferences.speedPresets.collectAsState()
+    if (sheetShown != Sheets.None) {
+      val subtitles by viewModel.subtitleTracks.collectAsState(persistentListOf())
+      val audioTracks by viewModel.audioTracks.collectAsState(persistentListOf())
+      val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
+      val speedPresets by playerPreferences.speedPresets.collectAsState()
+      val sortedSpeedPresets = remember(speedPresets) { speedPresets.map { it.toFloat() }.sorted() }
+      val immutableSubtitles = remember(subtitles) { subtitles.toImmutableList() }
+      val immutableAudioTracks = remember(audioTracks) { audioTracks.toImmutableList() }
+      val immutableChapters = remember(chapters) { chapters.toImmutableList() }
 
-    PlayerSheets(
-      viewModel = viewModel,
-      sheetShown = sheetShown,
-      subtitles = subtitles.toImmutableList(),
-      onAddSubtitle = viewModel::addSubtitle,
-      onToggleSubtitle = viewModel::toggleSubtitle,
-      isSubtitleSelected = viewModel::isSubtitleSelected,
-      onRemoveSubtitle = viewModel::removeSubtitle,
-      audioTracks = audioTracks.toImmutableList(),
-      onAddAudio = viewModel::addAudio,
-      onSelectAudio = {
-        if (MPVLib.getPropertyInt("aid") == it.id) {
-          MPVLib.setPropertyBoolean("aid", false)
-        } else {
-          MPVLib.setPropertyInt("aid", it.id)
-        }
-      },
-      chapter = chapters.getOrNull(currentChapter ?: 0),
-      chapters = chapters.toImmutableList(),
-      onSeekToChapter = {
-        MPVLib.setPropertyInt("chapter", it)
-        viewModel.unpause()
-      },
-      decoder = decoder,
-      onUpdateDecoder = { viewModel.setDecoder(it) }, // [Patch D-1] 切换并持久化，立即生效
-      speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
-      onSpeedChange = { MPVLib.setPropertyFloat("speed", it.toFixed(2)) },
-      onMakeDefaultSpeed = { playerPreferences.defaultSpeed.set(it.toFixed(2)) },
-      onAddSpeedPreset = { playerPreferences.speedPresets += it.toFixed(2).toString() },
-      onRemoveSpeedPreset = { playerPreferences.speedPresets -= it.toFixed(2).toString() },
-      onResetSpeedPresets = playerPreferences.speedPresets::delete,
-      speedPresets = speedPresets.map { it.toFloat() }.sorted(),
-      onResetDefaultSpeed = {
-        MPVLib.setPropertyFloat("speed", playerPreferences.defaultSpeed.deleteAndGet().toFixed(2))
-      },
-      sleepTimerTimeRemaining = sleepTimerTimeRemaining,
-      onStartSleepTimer = viewModel::startTimer,
-      onOpenPanel = onOpenPanel,
-      onShowSheet = onOpenSheet,
-      onDismissRequest = { onOpenSheet(Sheets.None) },
-    )
+      PlayerSheets(
+        viewModel = viewModel,
+        sheetShown = sheetShown,
+        subtitles = immutableSubtitles,
+        onAddSubtitle = viewModel::addSubtitle,
+        onToggleSubtitle = viewModel::toggleSubtitle,
+        isSubtitleSelected = viewModel::isSubtitleSelected,
+        onRemoveSubtitle = viewModel::removeSubtitle,
+        audioTracks = immutableAudioTracks,
+        onAddAudio = viewModel::addAudio,
+        onSelectAudio = {
+          if (MPVLib.getPropertyInt("aid") == it.id) {
+            MPVLib.setPropertyBoolean("aid", false)
+          } else {
+            MPVLib.setPropertyInt("aid", it.id)
+          }
+        },
+        chapter = chapters.getOrNull(currentChapter ?: 0),
+        chapters = immutableChapters,
+        onSeekToChapter = {
+          MPVLib.setPropertyInt("chapter", it)
+          viewModel.unpause()
+        },
+        decoder = decoder,
+        onUpdateDecoder = { viewModel.setDecoder(it) }, // [Patch D-1] 切换并持久化，立即生效
+        speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
+        onSpeedChange = { MPVLib.setPropertyFloat("speed", it.toFixed(2)) },
+        onMakeDefaultSpeed = { playerPreferences.defaultSpeed.set(it.toFixed(2)) },
+        onAddSpeedPreset = { playerPreferences.speedPresets += it.toFixed(2).toString() },
+        onRemoveSpeedPreset = { playerPreferences.speedPresets -= it.toFixed(2).toString() },
+        onResetSpeedPresets = playerPreferences.speedPresets::delete,
+        speedPresets = sortedSpeedPresets,
+        onResetDefaultSpeed = {
+          MPVLib.setPropertyFloat("speed", playerPreferences.defaultSpeed.deleteAndGet().toFixed(2))
+        },
+        sleepTimerTimeRemaining = sleepTimerTimeRemaining,
+        onStartSleepTimer = viewModel::startTimer,
+        onOpenPanel = onOpenPanel,
+        onShowSheet = onOpenSheet,
+        onDismissRequest = { onOpenSheet(Sheets.None) },
+      )
+    }
 
     val panel by viewModel.panelShown.collectAsState()
-    PlayerPanels(
-      panelShown = panel,
-      onDismissRequest = { onOpenPanel(Panels.None) },
-    )
+    var mountPanels by remember { mutableStateOf(panel != Panels.None) }
+    var animatedPanel by remember { mutableStateOf(Panels.None) }
+    LaunchedEffect(panel) {
+      if (panel != Panels.None) {
+        if (!mountPanels) {
+          mountPanels = true
+          withFrameNanos { }
+        }
+        animatedPanel = panel
+      } else if (mountPanels) {
+        animatedPanel = Panels.None
+        delay(400)
+        mountPanels = false
+      }
+    }
+    if (mountPanels) {
+      PlayerPanels(
+        panelShown = animatedPanel,
+        onDismissRequest = { onOpenPanel(Panels.None) },
+      )
+    }
   }
+}
+
+@Composable
+private fun PlayerSeekbarSlot(
+  viewModel: PlayerViewModel,
+  playerPreferences: PlayerPreferences,
+  appearancePreferences: AppearancePreferences,
+  chapters: List<dev.vivvvek.seeker.Segment>,
+  paused: Boolean?,
+  isSeeking: Boolean,
+  onSeekingChanged: (Boolean) -> Unit,
+  onResetControlsTimestamp: () -> Unit,
+  abLoopA: Double?,
+  abLoopB: Double?,
+) {
+  // Isolate high-frequency playback position updates so 24fps ticks only recompose the seekbar
+  val duration by MPVLib.propInt["duration"].collectAsState()
+  val precisePosition by viewModel.precisePosition.collectAsState()
+  val preciseDuration by viewModel.preciseDuration.collectAsState()
+  val invertDuration by playerPreferences.invertDuration.collectAsState()
+  val seekbarStyle by appearancePreferences.seekbarStyle.collectAsState()
+  val immutableChapters = remember(chapters) { chapters.toImmutableList() }
+  var wasPlayerAlreadyPaused by remember { mutableStateOf(false) }
+
+  SeekbarWithTimers(
+    position = precisePosition,
+    duration = if (preciseDuration > 0) preciseDuration else duration?.toFloat() ?: 0f,
+    onValueChange = {
+      if (!isSeeking) {
+        // First drag frame - pause playback
+        wasPlayerAlreadyPaused = paused ?: false
+        if (!wasPlayerAlreadyPaused) {
+          viewModel.pause()
+        }
+      }
+      onSeekingChanged(true)
+      onResetControlsTimestamp()
+      viewModel.seekTo(it.toInt())
+    },
+    onValueChangeFinished = {
+      onSeekingChanged(false)
+      onResetControlsTimestamp()
+      // Unpause if it wasn't paused before seeking
+      if (!wasPlayerAlreadyPaused) {
+        viewModel.unpause()
+      }
+      viewModel.showControls()
+    },
+    timersInverted = Pair(false, invertDuration),
+    durationTimerOnCLick = {
+      onResetControlsTimestamp()
+      playerPreferences.invertDuration.set(!invertDuration)
+    },
+    positionTimerOnClick = {},
+    chapters = immutableChapters,
+    paused = paused ?: false,
+    seekbarStyle = seekbarStyle,
+    loopStart = abLoopA?.toFloat(),
+    loopEnd = abLoopB?.toFloat(),
+  )
 }

@@ -12,6 +12,7 @@ import `is`.xyz.mpv.FastThumbnails
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
@@ -41,15 +42,17 @@ class App : Application() {
 
     FastThumbnails.initialize(this)
 
-    // Perform cache maintenance on app startup (non-blocking)
+    // Perform cache maintenance after startup settles to avoid contending with cold video launch
     applicationScope.launch {
+      delay(5_000L)
       runCatching {
         metadataCache.performMaintenance()
       }
     }
     
-    // Trigger media scan on app launch to detect new videos
-    applicationScope.launch {
+    // Defer launch media scan so cold start and immediate video playback do not compete for I/O
+    applicationScope.launch(Dispatchers.IO) {
+      delay(8_000L)
       runCatching {
         triggerMediaScanOnLaunch()
       }

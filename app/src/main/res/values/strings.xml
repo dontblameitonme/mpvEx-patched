@@ -360,6 +360,9 @@
   <string name="player_sheets_aspect_apply_crop">Apply Crop</string>
   <string name="player_sheets_aspect_stretch_presets">Stretch Presets</string>
   <string name="player_sheets_aspect_custom_stretch">Custom Stretch</string>
+  <string name="player_sheets_aspect_cycle_modes">Click Cycle Modes</string>
+  <string name="player_sheets_aspect_cycle_modes_summary">Select which modes tapping the aspect ratio button cycles through (at least 1)</string>
+  <string name="player_sheets_aspect_cycle_min_one">Keep at least one mode selected</string>
   <string name="crash_screen_title">Oops</string>
   <string name="crash_screen_subtitle">Looks like %s experienced an unexpected error. Consider sharing the crash logs in a GitHub issue.</string>
   <string name="crash_screen_logs_title">Crash logs:</string>

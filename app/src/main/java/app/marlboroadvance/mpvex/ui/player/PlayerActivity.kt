@@ -471,13 +471,19 @@ class PlayerActivity :
     // Set HTTP headers (including referer) BEFORE playing the file
     setHttpHeadersFromExtras(intent.extras)
 
-    // Guard against opening a local file that was deleted (e.g. externally)
-    // before it was launched. Avoids a blank/stuck player with no feedback.
+    // Guard against opening a local file that was deleted externally without blocking cold-start UI
     val initialUri = extractUriFromIntent(intent)
-    if (initialUri != null && isLocalFileMissing(initialUri)) {
-      viewModel.showToast(getString(app.marlboroadvance.mpvex.R.string.toast_file_no_longer_exists))
-      finishAndRemoveTask()
-      return
+    if (initialUri != null) {
+      lifecycleScope.launch(Dispatchers.IO) {
+        if (isLocalFileMissing(initialUri)) {
+          withContext(Dispatchers.Main) {
+            if (!isFinishing && !isDestroyed) {
+              viewModel.showToast(getString(app.marlboroadvance.mpvex.R.string.toast_file_no_longer_exists))
+              finishAndRemoveTask()
+            }
+          }
+        }
+      }
     }
 
     getPlayableUri(intent)?.let(player::playFile)
@@ -963,9 +969,12 @@ class PlayerActivity :
     // Add observer after initialization
     MPVLib.addObserver(playerObserver)
 
-    // Sync bundled assets and user configs in the background to avoid freezing the main UI thread during video launch
+    // Sync bundled assets, screenshot directory, and user configs in the background
     lifecycleScope.launch(Dispatchers.IO) {
       runCatching {
+        val screenshotDir =
+          android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
+        if (!screenshotDir.exists()) screenshotDir.mkdirs()
         Utils.copyAssets(this@PlayerActivity)
         syncFromUserMpvDirectory()
         Log.d(TAG, "MPV config, scripts, and fonts synced in background")
@@ -1112,17 +1121,26 @@ class PlayerActivity :
   private fun copyMPVConfigFromPreferences() {
     runCatching {
       File(filesDir, "mpv.conf").apply {
-        if (!exists()) createNewFile()
         val content = advancedPreferences.mpvConf.get()
-        if (content.isNotBlank()) writeText(content)
+        if (!exists()) {
+          createNewFile()
+          if (content.isNotBlank()) writeText(content)
+        } else if (content.isNotBlank() && runCatching { readText() }.getOrNull() != content) {
+          writeText(content)
+        }
       }
       File(filesDir, "input.conf").apply {
-        if (!exists()) createNewFile()
         val content = advancedPreferences.inputConf.get()
-        if (content.isNotBlank()) writeText(content)
+        if (!exists()) {
+          createNewFile()
+          if (content.isNotBlank()) writeText(content)
+        } else if (content.isNotBlank() && runCatching { readText() }.getOrNull() != content) {
+          writeText(content)
+        }
       }
       // Ensure fonts directory exists even without user dir
-      File(filesDir, "fonts").mkdirs()
+      val fontsDir = File(filesDir, "fonts")
+      if (!fontsDir.exists()) fontsDir.mkdirs()
     }.onFailure { e ->
       Log.e(TAG, "Error creating fallback config files", e)
     }

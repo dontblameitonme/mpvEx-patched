@@ -42,7 +42,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -124,15 +126,25 @@ class PlayerViewModel(
   private val volumeBoostCap by MPVLib.propInt["volume-max"].collectAsState(viewModelScope)
 
   init {
-    // Poll precise position only when playing
+    // Sync precise position once when controls/seekbar appear, and poll at ~24fps only while playing and visible
     viewModelScope.launch {
-      while (isActive) {
-        val time = MPVLib.getPropertyDouble("time-pos")
-        if (time != null) {
-          _precisePosition.value = time.toFloat()
-        }
-        delay(42) // ~24fps updates
+      combine(
+        MPVLib.propBoolean["pause"],
+        controlsShown,
+        seekBarShown,
+      ) { paused, controls, seekBar ->
+        (paused == false) to (controls || seekBar)
       }
+        .distinctUntilChanged()
+        .collectLatest { (isPlaying, isUiVisible) ->
+          if (!isUiVisible) return@collectLatest
+          MPVLib.getPropertyDouble("time-pos")?.let { _precisePosition.value = it.toFloat() }
+          if (!isPlaying) return@collectLatest
+          while (isActive) {
+            delay(42) // ~24fps updates
+            MPVLib.getPropertyDouble("time-pos")?.let { _precisePosition.value = it.toFloat() }
+          }
+        }
     }
 
     // Update precise duration when the integer duration changes (avoid polling)
@@ -1093,6 +1105,7 @@ class PlayerViewModel(
       val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || maxDuration < 120
       val seekMode = if (shouldUsePreciseSeeking) "absolute+exact" else "absolute+keyframes"
       MPVLib.command("seek", clampedPosition.toString(), seekMode)
+      _precisePosition.value = clampedPosition.toFloat()
     }
   }
 

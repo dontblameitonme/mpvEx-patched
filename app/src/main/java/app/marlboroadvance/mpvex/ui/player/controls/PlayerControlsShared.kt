@@ -77,6 +77,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.marlboroadvance.mpvex.preferences.PlayerButton
+import app.marlboroadvance.mpvex.ui.player.AspectCycleStep
+import app.marlboroadvance.mpvex.ui.player.AspectRatioCycle
 import app.marlboroadvance.mpvex.ui.player.Panels
 import app.marlboroadvance.mpvex.ui.player.PlayerActivity
 import app.marlboroadvance.mpvex.ui.player.PlayerViewModel
@@ -549,22 +551,31 @@ fun RenderPlayerButton(
             VideoAspect.Stretch -> rememberVectorPainter(Icons.Default.ZoomOutMap)
           },
         onClick = {
-          when (aspect) {
-            VideoAspect.Fit -> {
-              if (playerPreferences.customCropAspectRatio.get() > 0) {
-                viewModel.changeVideoAspect(VideoAspect.Custom)
-              } else {
+          when (
+            val step =
+              AspectRatioCycle.nextStep(
+                current = aspect,
+                enabledKeys = playerPreferences.aspectRatioCycleModes.get(),
+                hasCustomCropRatio = playerPreferences.customCropAspectRatio.get() > 0,
+              )
+          ) {
+            is AspectCycleStep.SwitchTo -> {
+              if (step.notifyCustomCropMissing) {
                 Toast.makeText(
                   context,
                   context.getString(R.string.player_custom_crop_not_set),
                   Toast.LENGTH_SHORT,
                 ).show()
-                viewModel.changeVideoAspect(VideoAspect.Crop)
               }
+              viewModel.changeVideoAspect(step.aspect)
             }
-            VideoAspect.Custom -> viewModel.changeVideoAspect(VideoAspect.Crop)
-            VideoAspect.Crop -> viewModel.changeVideoAspect(VideoAspect.Stretch)
-            VideoAspect.Stretch -> viewModel.changeVideoAspect(VideoAspect.Fit)
+            AspectCycleStep.CustomCropNotSet -> {
+              Toast.makeText(
+                context,
+                context.getString(R.string.player_custom_crop_not_set),
+                Toast.LENGTH_SHORT,
+              ).show()
+            }
           }
         },
         onLongClick = { onOpenSheet(Sheets.AspectRatios) },

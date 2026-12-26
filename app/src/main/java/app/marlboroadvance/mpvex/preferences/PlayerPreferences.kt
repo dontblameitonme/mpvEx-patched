@@ -3,6 +3,7 @@ package app.marlboroadvance.mpvex.preferences
 
 import app.marlboroadvance.mpvex.preferences.preference.PreferenceStore
 import app.marlboroadvance.mpvex.preferences.preference.getEnum
+import app.marlboroadvance.mpvex.ui.player.AspectRatioCycle
 import app.marlboroadvance.mpvex.ui.player.PlayerOrientation
 import app.marlboroadvance.mpvex.ui.player.RepeatMode
 import app.marlboroadvance.mpvex.ui.player.VideoAspect
@@ -87,4 +88,9 @@ class PlayerPreferences(
     deserializer = { it.toDoubleOrNull() ?: -1.0 }
   )
   val customCropAspectRatioText = preferenceStore.getString("custom_crop_aspect_ratio_text", "")
+  val aspectRatioCycleModes =
+    preferenceStore.getStringSet(
+      "aspect_ratio_cycle_modes",
+      AspectRatioCycle.DEFAULT_KEYS,
+    )
 }

@@ -36,6 +36,7 @@ class MPVView(
   private val anime4kManager: Anime4KManager by inject()
 
   var isExiting = false
+  private var anime4kInitialized = false
 
   fun getVideoOutAspect(): Double? {
     // Try to get aspect from video-params/aspect first
@@ -135,7 +136,6 @@ class MPVView(
     MPVLib.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
 
     val screenshotDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-    screenshotDir.mkdirs()
     MPVLib.setOptionString("screenshot-directory", screenshotDir.path)
 
     VideoFilters.entries.forEach {
@@ -342,9 +342,12 @@ class MPVView(
         return  // Abort shader loading to prevent incompatible state
       }
       
-      // Initialize shader files if needed - THIS IS CRITICAL!
-      if (!anime4kManager.initialize()) {
-        return
+      // Initialize shader files once if needed - avoids repeated FS checks on video-params updates
+      if (!anime4kInitialized) {
+        if (!anime4kManager.initialize()) {
+          return
+        }
+        anime4kInitialized = true
       }
       
       // Get preferences

@@ -27,6 +27,77 @@ enum class VideoAspect(
   Custom(R.string.player_aspect_custom),
 }
 
+sealed interface AspectCycleStep {
+  data class SwitchTo(
+    val aspect: VideoAspect,
+    val notifyCustomCropMissing: Boolean = false,
+  ) : AspectCycleStep
+
+  data object CustomCropNotSet : AspectCycleStep
+}
+
+object AspectRatioCycle {
+  val DEFAULT_ORDER: List<VideoAspect> =
+    listOf(
+      VideoAspect.Fit,
+      VideoAspect.Custom,
+      VideoAspect.Crop,
+      VideoAspect.Stretch,
+    )
+
+  val DEFAULT_KEYS: Set<String> = DEFAULT_ORDER.mapTo(linkedSetOf()) { it.name }
+
+  fun parseEnabledModes(rawKeys: Set<String>): List<VideoAspect> {
+    val filtered = DEFAULT_ORDER.filter { it.name in rawKeys }
+    return filtered.ifEmpty { DEFAULT_ORDER }
+  }
+
+  /**
+   * Returns updated keys after toggling [mode], or null if removing [mode]
+   * would leave fewer than one mode selected.
+   */
+  fun toggleMode(
+    rawKeys: Set<String>,
+    mode: VideoAspect,
+  ): Set<String>? {
+    val normalized = parseEnabledModes(rawKeys).mapTo(linkedSetOf()) { it.name }
+    return if (mode.name in normalized) {
+      if (normalized.size <= 1) {
+        null
+      } else {
+        normalized - mode.name
+      }
+    } else {
+      normalized + mode.name
+    }
+  }
+
+  fun nextStep(
+    current: VideoAspect,
+    enabledKeys: Set<String>,
+    hasCustomCropRatio: Boolean,
+  ): AspectCycleStep {
+    val modes = parseEnabledModes(enabledKeys)
+    val currentIndex = modes.indexOf(current)
+    val startIndex = (currentIndex + 1) % modes.size
+    var skippedCustom = false
+
+    for (offset in modes.indices) {
+      val candidate = modes[(startIndex + offset) % modes.size]
+      if (candidate == VideoAspect.Custom && !hasCustomCropRatio) {
+        skippedCustom = true
+        continue
+      }
+      return AspectCycleStep.SwitchTo(
+        aspect = candidate,
+        notifyCustomCropMissing = skippedCustom,
+      )
+    }
+
+    return AspectCycleStep.CustomCropNotSet
+  }
+}
+
 enum class SingleActionGesture(
   @StringRes val titleRes: Int,
 ) {
